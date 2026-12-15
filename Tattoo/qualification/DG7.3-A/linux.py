@@ -56,7 +56,8 @@ def run():
         process = subprocess.Popen([str(cli), "dev", "--config", "wrangler.json", "--local",
                                     "--ip", "127.0.0.1", "--port", str(port), "--inspector-port", "0",
                                     "--persist-to", str(directory / "state")],
-                                   env=env, cwd=temp, start_new_session=True)
+                                   env=env, cwd=temp, start_new_session=True,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             for _ in range(120):
                 if process.poll() is not None:
@@ -69,9 +70,13 @@ def run():
             else:
                 raise RuntimeError("Loopback health check timed out")
             assert json.loads(request("/batch", b"")) == {"rejected":True, "revision":1}
+            print("Local D1: stale assertion rejected; revision after batch rollback = 1", flush=True)
             assert request("/image", synthetic()) == b"pair written"
+            print("Local Images: two WebP responses within caps; both local R2 PUTs completed", flush=True)
             for variant, cap in [("thumb", 2**20), ("display", 5*2**20)]:
-                check_webp(request("/" + variant), (48, 96), cap)
+                data = request("/" + variant)
+                check_webp(data, (48, 96), cap)
+                print(f"Local R2: {variant} readback, {len(data)} B, validated still 48x96 WebP", flush=True)
             print(f"{platform.machine()} {glibc}: D1 late-failure rollback, local Images and R2 readback passed")
         finally:
             if process.poll() is None:

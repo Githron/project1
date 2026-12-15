@@ -1,0 +1,82 @@
+name: Nash isolated runtime qualification
+
+on:
+  push:
+    branches: [feature/gallery-admin]
+    paths:
+      - .github/workflows/nash-runtime-qualification.yml
+      - Tattoo/qualification/DG7.3-A/*.py
+      - Tattoo/qualification/DG7.3-A/*.mjs
+      - Tattoo/qualification/DG7.3-A/package*.json
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    # Standard hosted Linux is free for public repositories.
+    if: github.repository == 'Githron/project1' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: Tattoo/qualification/DG7.3-A
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Tattoo/qualification/DG7.3-A/*.py
+            /Tattoo/qualification/DG7.3-A/*.mjs
+            /Tattoo/qualification/DG7.3-A/package*.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.13.1'
+          package-manager-cache: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.10'
+          architecture: x64
+
+      - name: Install reviewed dependencies
+        run: |
+          test "$(node --version)" = v26.13.1
+          test "$(npm --version)" = 11.20.0
+          test "$(python --version)" = 'Python 3.14.10'
+          echo '36b0c689eb04355a5fecb7defba1b7d3d6a1bd507806a2d2f71b506358c146b1  package-lock.json' | sha256sum --check
+          npm ci --include=optional --no-audit --no-fund
+          python -m pip --isolated install --require-hashes --only-binary=:all: --no-deps --force-reinstall -r /dev/stdin <<'REQ'
+          Pillow==13.0.0 --hash=sha256:e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d
+          REQ
+
+      - name: Qualify local bindings and constraints offline
+        run: |
+          # Only namespace setup needs root. Run every probe as the runner user,
+          # with no inherited tokens, proxy settings or shared application home.
+          home=$(mktemp -d "$RUNNER_TEMP/nash-offline.XXXXXXXX")
+          sudo unshare --net -- bash -euc '
+            ip link set lo up
+            test "$(ip -brief link show | cut -d " " -f1)" = lo
+            test -z "$(ip route show default)"
+            exec setpriv --reuid="$1" --regid="$2" --init-groups --no-new-privs \
+              env -i HOME="$3" PATH="$4" LD_LIBRARY_PATH="$5" CI=1 WRANGLER_SEND_METRICS=false \
+              bash -euo pipefail -s
+          ' bash "$(id -u)" "$(id -g)" "$home" "$PATH" "${LD_LIBRARY_PATH:-}" <<'OFFLINE'
+          ./node_modules/.bin/wrangler --version
+          ./node_modules/.bin/workerd --version
+          npm ls --offline --all wrangler workerd miniflare sharp @cloudflare/workerd-linux-64 @img/sharp-linux-x64
+          python -c 'from PIL import __version__; assert __version__ == "13.0.0"; print("Pillow", __version__)'
+
+          failed=0
+          for run in 1 2; do
+            echo "Local bindings: fresh state $run"
+            python -B linux.py || failed=1
+          done
+          python -B transactions.py || failed=1
+          node --test bounded.test.mjs || failed=1
+          exit "$failed"
+          OFFLINE

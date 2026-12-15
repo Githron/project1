@@ -18,7 +18,13 @@ export default {
       let rejected = false;
       try {
         await db.batch([statement('UPDATE gallery SET rev=2'), check(0), statement('UPDATE gallery SET rev=3')]);
-      } catch { rejected = true; }
+      } catch (error) {
+        // An unrelated batch failure is not evidence that the revision guard fired.
+        if (![error.message, error.cause?.message].some(message => message?.includes('CHECK constraint failed: ok=1'))) {
+          throw error;
+        }
+        rejected = true;
+      }
       return Response.json({rejected, revision:await statement('SELECT rev FROM gallery').first('rev')});
     }
     if (path === '/image' && request.method === 'POST') {
