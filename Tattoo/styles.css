@@ -58,6 +58,29 @@ body{background:#0e0d0e}
 @media(max-width:760px){
 :root{--header:64px;--gutter:20px}
 .header .brand{font-size:36px}.header .nav a{font-size:15px}
+.nav{
+ --menu-time:180ms;
+ display:flex;visibility:hidden;pointer-events:none;interactivity:inert;
+ background:transparent;border-bottom-color:transparent;
+ transition:visibility var(--menu-time),background-color var(--menu-time),border-color var(--menu-time)
+}
+.nav.open{
+ --menu-time:280ms;--menu-ease:cubic-bezier(.22,1,.36,1);
+ visibility:visible;pointer-events:auto;interactivity:auto;
+ background:#080707c9;border-bottom-color:var(--line);
+ transition-property:background-color,border-color
+}
+.nav::before{
+ content:'';position:fixed;inset:var(--header) 0 0;z-index:-1;
+ background:#08070740;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+ opacity:0;transition:opacity var(--menu-time)
+}
+.nav a{
+ opacity:0;transform:translateY(-12px);
+ transition:opacity var(--menu-time),transform var(--menu-time) var(--menu-ease,ease),background .2s,border-color .2s
+}
+.nav.open::before,.nav.open a{opacity:1}
+.nav.open a{transform:none}
 .hero{min-height:0;align-items:end}
 .hero-photo{width:100%;height:100%;object-position:56% 25%;filter:brightness(1.13) contrast(1.03)}
 .hero:after{background:linear-gradient(0deg,#090808 0%,#090808 20%,#090808e8 40%,#09080895 64%,#09080808 100%),linear-gradient(90deg,#09080866,transparent 85%)}
